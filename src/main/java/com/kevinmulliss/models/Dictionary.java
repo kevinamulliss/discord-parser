@@ -33,6 +33,11 @@ public class Dictionary {
         }
     }
 
+    public Dictionary(List<Message> messages, String name) {
+        this.name = name;
+
+    }
+
     public String getName() {
         return name;
     }
@@ -42,17 +47,10 @@ public class Dictionary {
     }
 
     public void countWord(String word) {
-        if (this.words.contains(word.toLowerCase())) {
-            this.counts.put(word.toLowerCase(), this.counts.get(word.toLowerCase()) + 1);
-            this.totalCount++;
-        }
+
     }
 
     public void addWord(String word) {
-        if (!this.words.contains(word.toLowerCase())) {
-            this.words.add(word.toLowerCase());
-            this.counts.put(word.toLowerCase(), 0);
-        }
     }
 
     public int getDictionarySize() {

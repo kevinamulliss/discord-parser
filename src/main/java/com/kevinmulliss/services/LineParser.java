@@ -32,27 +32,38 @@ public class LineParser implements Parser {
             Map<String, String> nameMerger  = new HashMap<String, String>();
             nameMerger.put("Blake", "Blake");
             nameMerger.put("Blake Jarrell", "Blake");
+            nameMerger.put("Blatthew R. Dufresne", "Blake");
             nameMerger.put("fABLE", "Blake");
             nameMerger.put("Sam Keller", "Sam");
             nameMerger.put("William", "William");
+            nameMerger.put("William Chen", "William");
             nameMerger.put("Dayton", "Dayton");
             nameMerger.put("Gehrig", "Gehrig");
             nameMerger.put("Gehrig Faircloth", "Gehrig");
+            nameMerger.put("Gehrald Fordcloth", "Gehrig");
             nameMerger.put("Kevin", "Kevin");
             nameMerger.put("Kevin Mulliss", "Kevin");
             nameMerger.put("Conner McGraw", "Conner");
             nameMerger.put("Conner", "Conner");
             nameMerger.put("Conoinoinoinoi", "Conner");
+            nameMerger.put("Unknown", "Conner");
             nameMerger.put("Thegoldenasian", "Kaung");
             nameMerger.put("Oliver Queen", "Kaung");
             nameMerger.put("Dylan \uD83D\uDD25\uD83D\uDD25", "Dylan");
+            nameMerger.put("dylbot", "Dylan");
             nameMerger.put("Aidan Kierans (FHS)", "Aidan");
+            nameMerger.put("Aidan", "Aidan");
             nameMerger.put("Tim", "Tim");
             nameMerger.put("LeLion", "Josh");
+            nameMerger.put("Joshua", "Josh");
             nameMerger.put("Josh", "Josh");
             nameMerger.put("Joey", "Joey");
+            nameMerger.put("JoKe", "Joey");
             nameMerger.put("Jordan", "Jordan");
+            nameMerger.put("Jordan (FHS)", "Jordan");
+            nameMerger.put("SirSwirvithanGP", "Jordan");
             nameMerger.put("ViGeeMan", "Stephen");
+            nameMerger.put("Intelligent Jace", "Jace");
 
             boolean messageStarted = false;
             String dateString = null;
@@ -107,6 +118,9 @@ public class LineParser implements Parser {
                     if (tokens.length == 3) {
                         timeString = tokens[0];
                         authorName = nameMerger.get(tokens[1]);
+                        if (authorName == null) {
+                            System.out.println("a mistake has happened ):");
+                        }
                         runningMessage = tokens[2];
                         messageStarted = true;
                     }

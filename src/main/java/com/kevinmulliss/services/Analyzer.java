@@ -2,10 +2,18 @@ package com.kevinmulliss.services;
 
 import com.kevinmulliss.models.Author;
 import com.kevinmulliss.models.Dictionary;
+import com.kevinmulliss.models.LineAuthor;
 import com.kevinmulliss.models.Message;
 
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Paths;
 import java.text.BreakIterator;
 import java.text.DecimalFormat;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.util.*;
 
 public class Analyzer {
@@ -15,7 +23,9 @@ public class Analyzer {
         Map<Author, Integer> messageCount = new HashMap<Author, Integer>();
         double totalMessageCount = 0;
 
-        for (Message message : messages) {
+        for (int i = 0; i < messages.size(); i++) {
+            Message message = messages.get(i);
+//        for (Message message : messages) {
             int multiTokenCheck = 0;
             int singleTokenCheck = 0;
 
@@ -24,8 +34,20 @@ public class Analyzer {
                     singleTokenCheck++;
                 }
             }
-
             if (message.getContent().toLowerCase().contains(word.toLowerCase())) {
+                int firstMessageIndex = i - 10;
+                int lastMessageIndex = i + 10;
+                if (firstMessageIndex < 0) {
+                    firstMessageIndex = 0;
+                }
+                if (lastMessageIndex > (messages.size() - 1)) {
+                    lastMessageIndex = messages.size() - 1;
+                }
+                System.out.println(messages.get(i).getTimestamp().toString());
+                for (int j = firstMessageIndex; j < lastMessageIndex; j++) {
+                    System.out.println(messages.get(j).getAuthor().getName() + ": " + messages.get(j).getContent());
+                }
+                System.out.println("-------------------------");
                 totalMessageCount++;
                 if (wordCount.containsKey(message.getAuthor())) {
                     wordCount.put(message.getAuthor(), wordCount.get(message.getAuthor()) + 1);
@@ -125,6 +147,219 @@ public class Analyzer {
 //        Analyzer.printUses(aidsDictionary, n, count);
     }
 
+    public static void peakHour(List<Message> messages) {
+        // hash map maps users to a map of their messages per hour
+        // key is author, value is map of Integer (hour outputted by Date.getHour) to Integer (count)
+        Map<Author, Map<Integer, Integer>> userMessagesByHour = new HashMap<Author, Map<Integer, Integer>>();
+        for (Message message : messages) {
+            // if we've not yet seen this author, create a count map for them
+            if (!userMessagesByHour.containsKey(message.getAuthor())) {
+                userMessagesByHour.put(message.getAuthor(), new HashMap<Integer, Integer>());
+            }
+            // get users messageByHour map since we know it exists now
+            Map<Integer, Integer> messagesByHour = userMessagesByHour.get(message.getAuthor());
+            // update count and store everything
+            int currentCount = messagesByHour.getOrDefault(message.getTimestamp().getHours(), 0);
+            messagesByHour.put(message.getTimestamp().getHours(), currentCount + 1);
+            userMessagesByHour.put(message.getAuthor(), messagesByHour);
+        }
+        for (Author author : userMessagesByHour.keySet()) {
+            System.out.println(author.getName() + "------------");
+            Map<Integer, Integer> messagesByHour = userMessagesByHour.get(author);
+            int peakHour = 0;
+            int peakCount = 0;
+            for (int hour : messagesByHour.keySet()) {
+                if (messagesByHour.get(hour) > peakCount) {
+                    peakCount = messagesByHour.get(hour);
+                    peakHour = hour;
+                }
+                System.out.println("hour: " + Analyzer.prettyHour(hour) + "-- count: " + messagesByHour.get(hour));
+            }
+            System.out.println("peak hour: " + Analyzer.prettyHour(peakHour) + "-- count: " + peakCount);
+            System.out.println("-----------");
+        }
+    }
+
+    private static String prettyHour(int hour) {
+        switch(hour) {
+            case 0:
+                return "midnight";
+            case 1:
+                return "1am";
+            case 2:
+                return "2am";
+            case 3:
+                return "3am";
+            case 4:
+                return "4am";
+            case 5:
+                return "5am";
+            case 6:
+                return "6am";
+            case 7:
+                return "7am";
+            case 8:
+                return "8am";
+            case 9:
+                return "9am";
+            case 10:
+                return "10am";
+            case 11:
+                return "11am";
+            case 12:
+                return "noon";
+            case 13:
+                return "1pm";
+            case 14:
+                return "2pm";
+            case 15:
+                return "3pm";
+            case 16:
+                return "4pm";
+            case 17:
+                return "5pm";
+            case 18:
+                return "6pm";
+            case 19:
+                return "7pm";
+            case 20:
+                return "8pm";
+            case 21:
+                return "9pm";
+            case 22:
+                return "10pm";
+            case 23:
+                return "11pm";
+            default:
+                return "unknown";
+
+        }
+    }
+
+    public static void signatureWord(List<Message> messages) {
+        final double A0 = 500.0;   // smoothing strength
+        final int MIN_COUNT = 10;  // ignore words a person has barely used
+        final int TOP_N = 5;       // signature words to print per person
+
+        Map<Author, Integer> totalWordsByAuthor = new HashMap<Author, Integer>();
+        Map<Author, Map<String, Integer>> wordCountsPerAuthor = new HashMap<Author, Map<String, Integer>>();
+        Map<String, Integer> chatCountsByWord = new HashMap<String, Integer>();
+        int chatTotal = 0;
+
+// count words per author and across the chat
+        for (Message message : messages) {
+            Author author = message.getAuthor();
+            String[] tokens = message.getContent().split("\\s+");
+
+            for (String token : tokens) {
+                String lower = token.toLowerCase();
+
+                // skip links and @mentions
+                if (lower.startsWith("http") || lower.startsWith("<@") || lower.startsWith("@")) {
+                    continue;
+                }
+
+                String word = lower.replaceAll("[\\p{Punct}\u2018\u2019\u201C\u201D\u2026]", "");
+                if (word.isEmpty()) {
+                    continue;
+                }
+
+                Map<String, Integer> authorCounts = wordCountsPerAuthor.get(author);
+                if (authorCounts == null) {
+                    authorCounts = new HashMap<String, Integer>();
+                    wordCountsPerAuthor.put(author, authorCounts);
+                }
+
+                authorCounts.put(word, authorCounts.getOrDefault(word, 0) + 1);
+                totalWordsByAuthor.put(author, totalWordsByAuthor.getOrDefault(author, 0) + 1);
+                chatCountsByWord.put(word, chatCountsByWord.getOrDefault(word, 0) + 1);
+                chatTotal++;
+            }
+        }
+
+// score each author's words and print the top ones
+        for (Author author : totalWordsByAuthor.keySet()) {
+            int totalCount = totalWordsByAuthor.get(author);
+            int otherTotal = chatTotal - totalCount;
+
+            Map<String, Double> scores = new HashMap<String, Double>();
+            Map<String, Double> timesMores = new HashMap<String, Double>();
+
+            for (Map.Entry<String, Integer> entry : wordCountsPerAuthor.get(author).entrySet()) {
+                String word = entry.getKey();
+                int wordCount = entry.getValue();
+
+                if (wordCount < MIN_COUNT) {
+                    continue;
+                }
+
+                int chatWordCount = chatCountsByWord.get(word);
+                int otherWordCount = chatWordCount - wordCount;
+                double a = A0 * chatWordCount / chatTotal;
+
+                double mine = Math.log((wordCount + a) / (totalCount + A0 - wordCount - a));
+                double theirs = Math.log((otherWordCount + a) / (otherTotal + A0 - otherWordCount - a));
+                double variance = 1.0 / (wordCount + a) + 1.0 / (otherWordCount + a);
+                double score = (mine - theirs) / Math.sqrt(variance);
+                double timesMore = ((double) wordCount / totalCount) / ((double) otherWordCount / otherTotal);
+
+                scores.put(word, score);
+                timesMores.put(word, timesMore);
+            }
+
+            List<Map.Entry<String, Double>> ranked = new ArrayList<Map.Entry<String, Double>>(scores.entrySet());
+
+            // sort highest score first
+            Collections.sort(ranked, Collections.reverseOrder(Map.Entry.<String, Double>comparingByValue()));
+
+            System.out.println(author.getName() + ":");
+            if (ranked.isEmpty()) {
+                System.out.println("  no word used " + MIN_COUNT + "+ times");
+            }
+            for (int i = 0; i < Math.min(TOP_N, ranked.size()); i++) {
+                Map.Entry<String, Double> result = ranked.get(i);
+                System.out.println("  " + (i + 1) + ". " + result.getKey() + " (score " + result.getValue() + "), times more: " + timesMores.get(result.getKey()));
+            }
+        }
+    }
+
+    public static void conversationStarter(List<Message> messages) {
+        Map<Author, Integer> conversationsStarted = new HashMap<Author, Integer>();
+        Map<Author, List<String>> conversationStartingMessages = new HashMap<Author, List<String>>();
+        int messagesRequiredAfter = 5;
+        for (int i = 1; i < messages.size() - messagesRequiredAfter; i++) {
+            Message previousMessage = messages.get(i - 1);
+            Message currentMessage = messages.get(i);
+            Instant timeOfPreviousMessage = previousMessage.getTimestamp().toInstant();
+            Instant timeOfCurrentMessage = currentMessage.getTimestamp().toInstant();
+            long minutesSincePreviousMessage = Duration.between(timeOfPreviousMessage, timeOfCurrentMessage).toMinutes();
+            // move on if last message wasn't at least two hours ago
+            if (minutesSincePreviousMessage < 120) {
+                continue;
+            }
+            // check next n messages
+            boolean isConversation = true;
+            for (int j = 1; j <= messagesRequiredAfter; j++) {
+                Message nextMessage = messages.get(i + j);
+                Instant timeOfNextMessage = nextMessage.getTimestamp().toInstant();
+                long minutesUntilNextMessage = Duration.between(timeOfCurrentMessage, timeOfNextMessage).toMinutes();
+                if (minutesUntilNextMessage > 5) {
+                    isConversation = false;
+                    break;
+                }
+            }
+
+            if (isConversation) {
+                int conversationCountForAuthor = conversationsStarted.getOrDefault(currentMessage.getAuthor(), 0);
+                conversationsStarted.put(currentMessage.getAuthor(), conversationCountForAuthor + 1);
+                List<String> conversationStartingMessagesForAuthor = conversationStartingMessages.getOrDefault(currentMessage.getAuthor(), new ArrayList<String>());
+                conversationStartingMessagesForAuthor.add(currentMessage.getContent());
+                conversationStartingMessages.put(currentMessage.getAuthor(), conversationStartingMessagesForAuthor);
+            }
+        }
+        System.out.println(conversationsStarted);
+    }
+
     private static void printUses(Dictionary dictionary, int n, int count) {
         Map<String, Integer> sortedDictionaryCounts = dictionary.sorted();
         DecimalFormat df = new DecimalFormat("###.###");
@@ -143,6 +378,19 @@ public class Analyzer {
         }
 
         System.out.println("-------------------");
+    }
+
+    public static void loverHater(List<Message> messages) {
+        Map<Author, Map<Author, Integer>> responders = new HashMap<Author, Map<Author, Integer>>();
+        for (int i = 0; i < messages.size() - 2; i++) {
+            Author currentAuthor = messages.get(i).getAuthor();
+            Author nextAuthor = messages.get(i + 1).getAuthor();
+            Map<Author, Integer> respondersForAuthor = responders.getOrDefault(currentAuthor, new HashMap<Author, Integer>());
+            int currentResponses = respondersForAuthor.getOrDefault(nextAuthor, 0);
+            respondersForAuthor.put(nextAuthor, currentResponses + 1);
+            responders.put(currentAuthor, respondersForAuthor);
+        }
+        System.out.println(responders);
     }
 
     public static void blazeCheck(List<Message> messages) {
@@ -305,6 +553,34 @@ public class Analyzer {
         }
     }
 
+    public static void blakeFirstCheck(List<Message> messages) {
+        Map<Author, Integer> blakeFirsts = new HashMap<Author, Integer>();
+        int blakeFirstDays = 0;
+        int blakeNoFirstDays = 0;
+        int currentDate = messages.get(0).getTimestamp().getDate();
+        boolean hasFirstToday = false;
+        for (Message message : messages) {
+            if (message.getContent().toLowerCase().contains("first") && !hasFirstToday) {
+                int currentFirstCountForAuthor = blakeFirsts.getOrDefault(message.getAuthor(), 0);
+                blakeFirsts.put(message.getAuthor(), currentFirstCountForAuthor + 1);
+                hasFirstToday = true;
+                blakeFirstDays++;
+            }
+            if (message.getTimestamp().getDate() != currentDate) {
+                // track that we've moved on to a new day
+                currentDate = message.getTimestamp().getDate();
+                if (!hasFirstToday) {
+                    blakeNoFirstDays++;
+                }
+                hasFirstToday = false;
+            }
+        }
+
+        Map<Author, Integer> sortedBlakeFirsts = sortByValue(blakeFirsts);
+        for (Author author : sortedBlakeFirsts.keySet()) {
+            System.out.println("author: " + author.getName() + "\t\tblake firsts: " + sortedBlakeFirsts.get(author));
+        }
+    }
     public static void firstCheck(List<Message> messages) {
         // keep track of what day we're looking at
         int currentDate = messages.get(0).getTimestamp().getDate();
@@ -409,5 +685,131 @@ public class Analyzer {
         }
 
         return words;
+    }
+
+    public static void longestMessagePerPerson(List<Message> messages) {
+        Map<Author, Message> longestMessageMap = new HashMap<Author, Message>();
+        for (Message message : messages) {
+            if (longestMessageMap.containsKey(message.getAuthor())) {
+                if (message.getContent().length() > longestMessageMap.get(message.getAuthor()).getContent().length()) {
+                    longestMessageMap.put(message.getAuthor(), message);
+                }
+            } else {
+                longestMessageMap.put(message.getAuthor(), message);
+            }
+        }
+
+        for (Author author : longestMessageMap.keySet()) {
+            Message message = longestMessageMap.get(author);
+            int wordCount = message.getContent().split(" ").length;
+            int charCont = message.getContent().length();
+            System.out.println("author: " + author.getName() + "\t\twords/characters: " + wordCount + "/" + charCont);
+        }
+    }
+
+    public static void locatePossibleBlasts(List<Message> messages) {
+        for (int i = 0; i < messages.size(); i++) {
+            Message message = messages.get(i);
+            int hour = message.getTimestamp().toInstant().atZone(ZoneId.systemDefault()).getHour();
+            if (hour <= 2 && message.getContent().toLowerCase().contains("blast")) {
+
+                System.out.println("#" + i + " -- (" + message.getTimestamp() + ") " + message.getAuthor().getName() + ": " + message.getContent());
+            }
+        }
+    }
+
+    public static void peekMessageIndex(List<Message> messages, int index) {
+        System.out.println();
+        int lowerBound = Math.max(0, index - 5);
+        int upperBound = Math.min(messages.size(), index + 5);
+        for (int i = lowerBound; i < index; i++) {
+            Message message = messages.get(i);
+            System.out.println("#" + i + " -- (" + message.getTimestamp() + ") " + message.getAuthor().getName() + ": " + message.getContent());
+        }
+        System.out.println("-----------");
+        Message indexMessage = messages.get(index);
+        System.out.println("#" + index + " -- (" + indexMessage.getTimestamp() + ") " + indexMessage.getAuthor().getName() + ": " + indexMessage.getContent());
+        System.out.println("-----------");
+        for (int i = index + 1; i <= upperBound; i++) {
+            Message message = messages.get(i);
+            System.out.println("#" + i + " -- (" + message.getTimestamp() + ") " + message.getAuthor().getName() + ": " + message.getContent());
+        }
+        System.out.println();
+    }
+
+    public static void wordFrequencies(List<Message> messages, String countFile) {
+        Set<String> specialCharacters = new HashSet<String>();
+        specialCharacters.add("!");
+        specialCharacters.add("?");
+        specialCharacters.add(".");
+        specialCharacters.add(",");
+        specialCharacters.add("~");
+        specialCharacters.add("-");
+        specialCharacters.add("=");
+        specialCharacters.add("+");
+        specialCharacters.add("%");
+        specialCharacters.add("/");
+
+        Map<String, Long> counts = new HashMap<String, Long>();
+        Map<String, Long> messageWordCounts = new HashMap<String, Long>();
+        Map<String, Double> englishCorpusPercents = new HashMap<String, Double>();
+        Map<String, Double> ocdouCorpusPercents = new HashMap<String, Double>();
+        Map<String, Double> deltaCorpusPercents = new HashMap<String, Double>();
+        long totalOcdouCount = 0;
+        long totalCount = 0;
+        try (BufferedReader reader = Files.newBufferedReader(Paths.get(countFile))) {
+            String line = "";
+            while ((line = reader.readLine()) != null) {
+                String[] tokens = line.split(",");
+                if (tokens.length >= 2) {
+                    try {
+                        long count = Long.parseLong(tokens[1]);
+                        counts.put(tokens[0], count);
+                        totalCount += count;
+                    } catch (NumberFormatException e) {
+                        System.out.println("number error");
+                    }
+                }
+            }
+        } catch (IOException e) {
+            System.out.println("error");
+        }
+        for (Message message : messages) {
+            for (String word: message.getContent().split(" ")) {
+                String parsed = word.toLowerCase();
+                for (String specialCharacter : specialCharacters) {
+                    parsed = parsed.replace(specialCharacter, "");
+                }
+                totalOcdouCount++;
+                long currentCount = messageWordCounts.getOrDefault(parsed, 0L);
+                messageWordCounts.put(parsed, currentCount + 1);
+            }
+        }
+        for (String word : counts.keySet()) {
+            long englishCorpusCount = counts.getOrDefault(word, 0L);
+            long ocdouCorpusCount = messageWordCounts.getOrDefault(word, 0L);
+            double englishPercent = ((double) englishCorpusCount) / ((double) totalCount);
+            double ocdouPercent = ((double) ocdouCorpusCount) / ((double) totalOcdouCount);
+            double delta = ocdouPercent - englishPercent;
+            englishCorpusPercents.put(word, englishPercent);
+            ocdouCorpusPercents.put(word, ocdouPercent);
+            deltaCorpusPercents.put(word, delta);
+        }
+        Map<String, Double> sortedEnglishCorpus = sortStringByValue(englishCorpusPercents);
+        Map<String, Double> sortedOcdouCorpus = sortStringByValue(ocdouCorpusPercents);
+        Map<String, Double> sortedDeltaCorpus = sortStringByValue(deltaCorpusPercents);
+        System.out.println(totalCount);
+    }
+
+    private static Map<String, Double> sortStringByValue(Map<String, Double> map) {
+        List<Map.Entry<String, Double>> list = new ArrayList<>(map.entrySet());
+        list.sort(Map.Entry.<String, Double>comparingByValue().reversed());
+
+        Map<String, Double> result = new LinkedHashMap<>();
+        for (Map.Entry<String, Double> entry : list) {
+            result.put(entry.getKey(), entry.getValue());
+        }
+
+        return result;
     }
 }

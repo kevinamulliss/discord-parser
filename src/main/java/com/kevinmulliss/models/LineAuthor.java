@@ -1,6 +1,6 @@
 package com.kevinmulliss.models;
 
-public class LineAuthor extends Author{
+public class LineAuthor extends Author {
     public LineAuthor() {}
 
     public LineAuthor(String name) {
